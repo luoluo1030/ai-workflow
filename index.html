@@ -37,7 +37,7 @@ header p{color:var(--mut);margin:6px 0 0;font-size:15px}
 .stats{display:flex;flex-wrap:wrap;gap:8px 28px;margin:20px 0 0;color:var(--mut);font-size:14px}
 .stats b{color:var(--ink);font-size:20px;font-weight:600;margin-right:4px}
 .sample{font-size:13px;color:var(--mut);margin-top:12px;display:flex;gap:8px;align-items:center}
-.sample button{min-height:30px;padding:0 10px;font-size:13px}
+.sample a{color:var(--acc)}#ioT a{color:var(--acc)}.sample button{min-height:30px;padding:0 10px;font-size:13px}
 </style>
 <header><div class="wrap">
   <div class="hd">
@@ -47,6 +47,7 @@ header p{color:var(--mut);margin:6px 0 0;font-size:15px}
   <nav class="tabs" id="tabs" aria-label="流程"></nav>
   <div class="stats" id="stats"></div>
   <div class="sample" id="sampleNote"></div>
+  <div class="sample" id="sync"></div>
 </div></header>
 
 <style>
@@ -151,7 +152,13 @@ const SAMPLE=[
 ];
 let data;try{data=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!Array.isArray(data))data=SAMPLE.slice();
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}};
+const EDIT='https://github.com/luoluo1030/ai-workflow/edit/main/data.json';
+let dirty;try{dirty=localStorage.getItem(KEY+'.dirty')}catch(e){}
+dirty=dirty==null?data.some(d=>!d.sample):dirty==='1';
+const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(data));localStorage.setItem(KEY+'.dirty',dirty?'1':'0')}catch(e){}};
+let remote=null;
+const syncNote=()=>{$('sync').innerHTML=!dirty?(remote?'已和 GitHub 同步':''):`這台裝置有修改還沒上傳：按「備份」複製，再貼給 Claude 或<a href="${EDIT}">貼到 GitHub</a>${remote?'<button id="pull">改用 GitHub 上的版本</button>':''}`};
+const save=()=>{dirty=true;store();syncNote()};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const color=n=>{let h=0;for(const c of n)h=(h*31+c.charCodeAt(0))%360;return `hsl(${h} 70% 55%)`};
 const chip=n=>`<span class="chip" style="--c:${color(n)}">${esc(n)}</span>`;
@@ -233,7 +240,7 @@ document.addEventListener('click',e=>{
 });
 
 let mode;
-$('exp').onclick=()=>{mode='exp';$('ioT').textContent='備份（複製起來存好）';$('ioTxt').value=JSON.stringify(data,null,1);$('ioGo').textContent='複製';$('io').showModal()};
+$('exp').onclick=()=>{mode='exp';$('ioT').textContent='備份（複製起來存好）';$('ioTxt').value=JSON.stringify(data,null,1);$('ioT').innerHTML=`備份：複製後貼給 Claude，或<a href="${EDIT}">貼到 GitHub 的 data.json</a>`;$('ioGo').textContent='複製';$('io').showModal()};
 $('imp').onclick=()=>{mode='imp';$('ioT').textContent='貼上備份的 JSON';$('ioTxt').value='';$('ioGo').textContent='匯入（取代目前資料）';$('io').showModal()};
 $('ioClose').onclick=()=>$('io').close();
 $('ioGo').onclick=async()=>{
@@ -241,7 +248,14 @@ $('ioGo').onclick=async()=>{
   try{const v=JSON.parse($('ioTxt').value);if(!Array.isArray(v))throw 0;const prev=data.slice();data=v.map(d=>({next:[],status:'todo',...d,id:String(d.id||Math.random().toString(36).slice(2))}));save();render();$('io').close();toast('已匯入',prev)}
   catch(e){$('ioT').textContent='格式不對，請貼上從「備份」複製的內容'}
 };
-render();
+document.addEventListener('click',e=>{if(e.target.id==='pull'){const prev=data.slice();data=remote;dirty=false;store();render();syncNote();toast('已換成 GitHub 版本',prev)}});
+render();syncNote();
+fetch('data.json?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(v=>{
+  if(!Array.isArray(v))return;remote=v;
+  if(JSON.stringify(v)===JSON.stringify(data))dirty=false;
+  else if(!dirty){data=v.slice()}
+  store();render();syncNote();
+}).catch(()=>{});
 }
 </script>
 </body>
