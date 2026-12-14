@@ -59,7 +59,7 @@ header p{color:var(--mut);margin:6px 0 0;font-size:15px}
 .node h3{font-size:16px;font-weight:600;line-height:1.35}
 .meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--mut)}
 .badge{font-size:12px;font-weight:600;padding:1px 8px;border-radius:6px;background:var(--soft);color:var(--mut)}
-.badge.doing{background:#fef3c7;color:#92400e}.badge.done{background:#dcfce7;color:#166534}
+.badge.auto{background:#e0e7ff;color:#3730a3}.badge.doing{background:#fef3c7;color:#92400e}.badge.done{background:#dcfce7;color:#166534}
 .arrow{flex:none;align-self:center;width:44px;height:2px;background:var(--line);position:relative;margin:0 2px}
 .arrow::after{content:"";position:absolute;right:-1px;top:-4px;border:5px solid transparent;border-left:7px solid var(--line);border-right:0}
 .also{font-size:12px;color:var(--mut)}
@@ -126,6 +126,7 @@ dialog h2{font-size:20px;font-weight:600;margin-bottom:16px}
     <label>結束<input type="datetime-local" name="end"></label>
     <label>狀態<select name="status"><option value="todo">待辦</option><option value="doing">進行中</option><option value="done">完成</option></select></label>
     <label>交給（逗號分隔）<input name="next" list="ais" placeholder="例：Gemini, 我自己"></label>
+    <label>每日自動執行時間（留空＝手動）<input type="time" name="daily"></label>
   </div>
   <div class="foot"><button type="button" class="del" id="del">刪除</button><button type="button" id="cancel">取消</button><button class="pri" value="ok">儲存</button></div>
 </form></dialog>
@@ -157,6 +158,7 @@ const chip=n=>`<span class="chip" style="--c:${color(n)}">${esc(n)}</span>`;
 const fmt=s=>s?s.slice(5).replace('T',' ').replace('-','/'):'';
 const dur=(a,b)=>{if(!a||!b)return'';const m=Math.round((new Date(b)-new Date(a))/6e4);return m<60?`${m} 分`:`${(m/60).toFixed(1)} 小時`};
 const ST={todo:'待辦',doing:'進行中',done:'完成'};
+const when=d=>d.daily?`<span class="badge auto">每天 ${esc(d.daily)} 自動</span>`:esc(fmt(d.start));
 const badge=s=>`<span class="badge ${esc(s)}">${ST[s]||''}</span>`;
 const $=id=>document.getElementById(id);
 const byStart=(a,b)=>a.start.localeCompare(b.start);
@@ -176,17 +178,17 @@ function render(){
   const shown=flow?[flow]:flows;
   $('flows').innerHTML=shown.length?shown.map(f=>{
     const s=data.filter(d=>d.flow===f).sort(byStart);
-    return `<div class="flow">${flow?'':`<h2>${esc(f)}</h2>`}<div class="pipe">${s.map((d,i)=>{
+    return `<div class="flow">${flow?'':`<h2>${esc(f)}${s.some(d=>d.daily)?' · 每日自動':''}</h2>`}<div class="pipe">${s.map((d,i)=>{
       const nxt=s[i+1],extra=d.next.filter(n=>!nxt||n!==nxt.ai);
       return `<button class="node" data-e="${esc(d.id)}" style="--c:${color(d.ai)}">
         <div class="meta">${chip(d.ai)}${badge(d.status)}</div>
         <h3>${esc(d.task)}</h3>
-        <div class="meta">${esc(fmt(d.start))}${d.end?' · '+esc(dur(d.start,d.end)):''}</div>
+        <div class="meta">${when(d)}${d.end?' · '+esc(dur(d.start,d.end)):''}</div>
         ${extra.length?`<div class="also">也交給 ${extra.map(esc).join('、')}</div>`:''}
       </button>${nxt?'<span class="arrow"></span>':''}`}).join('')}</div></div>`}).join('')
     :'<p class="empty">還沒有步驟，按「新增步驟」開始。</p>';
 
-  $('list').innerHTML=list.map(d=>`<details><summary>${chip(d.ai)}<b>${esc(d.task)}</b><span>${esc(fmt(d.start))}</span>${badge(d.status)}</summary>
+  $('list').innerHTML=list.map(d=>`<details><summary>${chip(d.ai)}<b>${esc(d.task)}</b><span>${when(d)}</span>${badge(d.status)}</summary>
     <div class="body">${d.desc?`<p>${esc(d.desc)}</p>`:''}
     <div class="io"><div><i>輸入</i>${esc(d.input)||'—'}</div><div><i>產出</i>${esc(d.output)||'—'}</div></div>
     ${d.next.length?`<div class="meta">交給 ${d.next.map(chip).join('')}</div>`:''}
@@ -203,7 +205,7 @@ function openForm(d){
   const f=$('frm');f.reset();
   const last=data.filter(x=>!flow||x.flow===flow).sort(byStart).at(-1);
   const v=d||{flow:flow||last?.flow||'',ai:last?.next[0]||'',start:local(new Date()),status:'doing',input:last?.output||''};
-  for(const k of['flow','ai','task','desc','input','output','start','end','status'])f[k].value=v[k]||'';
+  for(const k of['flow','ai','task','desc','input','output','start','end','status','daily'])f[k].value=v[k]||'';
   f.next.value=(v.next||[]).join(', ');
   $('dlg').showModal();
 }
@@ -211,7 +213,7 @@ $('add').onclick=()=>openForm();
 $('cancel').onclick=()=>$('dlg').close();
 $('frm').onsubmit=e=>{
   const f=e.target,o={};
-  for(const k of['flow','ai','task','desc','input','output','start','end','status'])o[k]=f[k].value.trim();
+  for(const k of['flow','ai','task','desc','input','output','start','end','status','daily'])o[k]=f[k].value.trim();
   o.next=f.next.value.split(/[,，、]/).map(s=>s.trim()).filter(Boolean);
   if(editing){const i=data.findIndex(x=>x.id===editing);data[i]={...data[i],...o}}
   else data.push({id:Date.now().toString(36),...o});
