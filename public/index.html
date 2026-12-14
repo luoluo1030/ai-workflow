@@ -52,8 +52,19 @@ header p{color:var(--mut);margin:6px 0 0;font-size:15px}
 
 <style>
 .flows{padding-block:20px 8px}
-.flow{margin-bottom:28px}
-.flow h2{font-size:15px;font-weight:600;color:var(--mut);margin-bottom:10px}
+.flow{margin-bottom:20px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.fh{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
+.flow h2{font-size:20px;font-weight:700}
+.sched{font-size:14px;color:var(--mut)}
+.runl{font-size:14px;margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.gos{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.go{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;background:var(--acc);color:#fff;text-decoration:none;font-weight:600;font-size:15px}
+.todo{margin-top:14px}.todo b{font-size:13px;color:var(--mut);font-weight:600}
+.todo label{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer}
+.todo input{width:20px;height:20px;accent-color:var(--acc)}
+.todo .ok{color:var(--mut);text-decoration:line-through}
+.flow>details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.flow>details>summary{font-size:14px;color:var(--mut);font-weight:500}
 .pipe{display:flex;align-items:stretch;overflow-x:auto;padding:4px 2px 12px;scroll-snap-type:x proximity}
 .node{flex:none;width:230px;scroll-snap-align:start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;text-align:left;display:grid;gap:8px;align-content:start;border-top:4px solid var(--c);min-height:0;font-weight:400;font-size:15px}
 .node:hover{background:var(--card);box-shadow:0 4px 16px #0000000f}
@@ -133,6 +144,8 @@ dialog h2{font-size:20px;font-weight:600;margin-bottom:16px}
     <label class="w">說明 / 用的提示詞<textarea name="desc"></textarea></label>
     <label>收到的輸入<textarea name="input"></textarea></label>
     <label>產出<textarea name="output"></textarea></label>
+    <label>產出連結名稱（首頁按鈕）<input name="linkName" placeholder="例：開啟今日晨報"></label>
+    <label>產出連結網址<input type="url" name="link" placeholder="https://..."></label>
     <label>開始<input type="datetime-local" name="start" required></label>
     <label>結束<input type="datetime-local" name="end"></label>
     <label>狀態<select name="status"><option value="todo">待辦</option><option value="doing">進行中</option><option value="done">完成</option></select></label>
@@ -197,21 +210,32 @@ function render(){
   $('ais').innerHTML=[...new Set(data.flatMap(d=>[d.ai,...d.next]).concat(['Claude','ChatGPT','Gemini','Perplexity','Claude Code','我自己']))].map(a=>`<option value="${esc(a)}">`).join('');
   $('sampleNote').innerHTML=data.some(d=>d.sample)?'目前是範例資料<button id="clr">清除範例</button>':'';
   const list=data.filter(d=>!flow||d.flow===flow).sort(byStart);
-  const mins=list.reduce((t,d)=>t+(d.start&&d.end?(new Date(d.end)-new Date(d.start))/6e4:0),0);
-  $('stats').innerHTML=[[list.length,'個步驟'],[new Set(list.map(d=>d.ai)).size,'個 AI / 網站'],[list.filter(d=>d.status!=='done').length,'項未完成'],[(mins/60).toFixed(1),'小時']].map(([n,l])=>`<span><b>${n}</b>${l}</span>`).join('');
+  const today=local(new Date()).slice(0,10);
+  const daily=f=>data.some(d=>d.flow===f&&d.daily);
+  const isTodo=d=>!d.daily&&(daily(d.flow)?d.doneOn!==today:d.status!=='done');
+  const shownF=flow?[flow]:flows;
+  $('stats').innerHTML=[[list.filter(isTodo).length,'項我的待辦'],[shownF.filter(daily).length,'條自動流程'],[list.length,'個步驟'],[new Set(list.map(d=>d.ai)).size,'個 AI / 網站']].map(([n,l])=>`<span><b>${n}</b>${l}</span>`).join('');
 
-  const shown=flow?[flow]:flows;
-  $('flows').innerHTML=shown.length?shown.map(f=>{
+  $('flows').innerHTML=shownF.length?shownF.map(f=>{
     const s=data.filter(d=>d.flow===f).sort(byStart);
-    const run=runs.find(r=>r.flow===f);
-    return `<div class="flow">${flow?'':`<h2>${esc(f)}${s.some(d=>d.daily)?' · 每日自動':''}</h2>`}${run?`<div class="meta" style="margin:-4px 0 10px">最近一次實際執行：${esc(md(run.start))} ${esc(hm(run.start))} → ${esc(hm(run.end))} · ${esc(sec(run.start,run.end))} ${res(run)}</div>`:''}<div class="pipe">${s.map((d,i)=>{
+    const run=runs.find(r=>r.flow===f),auto=s.filter(d=>d.daily),mine=s.filter(d=>!d.daily);
+    const sched=auto.length?`${esc(auto[0].ai)} 排程 · 每日 ${esc(auto.map(d=>d.daily).sort()[0])}（台灣時間）`:'手動流程';
+    const ends=auto.filter(d=>d.end).map(d=>d.end).sort(),st=auto.map(d=>d.start).sort()[0];
+    const runl=run?`最近實際執行 ${esc(md(run.start))} ${esc(hm(run.start))} → ${esc(hm(run.end))} · 本次執行 ${esc(sec(run.start,run.end))} ${res(run)}`
+      :ends.length?`最近紀錄 ${esc(fmt(st))} → ${esc(ends.at(-1).slice(11))} · 本次執行 ${esc(dur(st,ends.at(-1)))}`:'';
+    const links=s.filter(d=>d.link);
+    return `<div class="flow"><div class="fh"><h2>${esc(f)}</h2><span class="sched">${sched}</span></div>
+      ${runl?`<div class="runl">${runl}</div>`:''}
+      ${links.length?`<div class="gos">${links.map(d=>`<a class="go" href="${esc(d.link)}">${esc(d.linkName||'開啟：'+d.task)}</a>`).join('')}</div>`:''}
+      ${mine.length?`<div class="todo"><b>我的待辦</b>${mine.map(d=>{const ok=!isTodo(d);return `<label><input type="checkbox" data-t="${esc(d.id)}" ${ok?'checked':''}><span class="${ok?'ok':''}">${esc(d.task)}</span><span class="also">${auto.length?'今天':''}</span></label>`}).join('')}</div>`:''}
+      <details ${flow?'open':''}><summary>查看步驟（${s.length}）</summary><div class="pipe">${s.map((d,i)=>{
       const nxt=s[i+1],extra=d.next.filter(n=>!nxt||n!==nxt.ai);
       return `<button class="node" data-e="${esc(d.id)}" style="--c:${color(d.ai)}">
         <div class="meta">${chip(d.ai)}${badge(d.status)}</div>
         <h3>${esc(d.task)}</h3>
-        <div class="meta">${when(d)}${d.end?' · '+esc(dur(d.start,d.end)):''}</div>
+        <div class="meta">${when(d)}${d.end&&d.end!==d.start?' · '+esc(dur(d.start,d.end)):''}</div>
         ${extra.length?`<div class="also">也交給 ${extra.map(esc).join('、')}</div>`:''}
-      </button>${nxt?'<span class="arrow"></span>':''}`}).join('')}</div></div>`}).join('')
+      </button>${nxt?'<span class="arrow"></span>':''}`}).join('')}</div></details></div>`}).join('')
     :'<p class="empty">還沒有步驟，按「新增步驟」開始。</p>';
 
   $('list').innerHTML=list.map(d=>`<details><summary>${chip(d.ai)}<b>${esc(d.task)}</b><span>${when(d)}</span>${badge(d.status)}</summary>
@@ -231,7 +255,7 @@ function openForm(d){
   const f=$('frm');f.reset();
   const last=data.filter(x=>!flow||x.flow===flow).sort(byStart).at(-1);
   const v=d||{flow:flow||last?.flow||'',ai:last?.next[0]||'',start:local(new Date()),status:'doing',input:last?.output||''};
-  for(const k of['flow','ai','task','desc','input','output','start','end','status','daily'])f[k].value=v[k]||'';
+  for(const k of['flow','ai','task','desc','input','output','linkName','link','start','end','status','daily'])f[k].value=v[k]||'';
   f.next.value=(v.next||[]).join(', ');
   $('dlg').showModal();
 }
@@ -239,7 +263,7 @@ $('add').onclick=()=>openForm();
 $('cancel').onclick=()=>$('dlg').close();
 $('frm').onsubmit=e=>{
   const f=e.target,o={};
-  for(const k of['flow','ai','task','desc','input','output','start','end','status','daily'])o[k]=f[k].value.trim();
+  for(const k of['flow','ai','task','desc','input','output','linkName','link','start','end','status','daily'])o[k]=f[k].value.trim();
   o.next=f.next.value.split(/[,，、]/).map(s=>s.trim()).filter(Boolean);
   if(editing){const i=data.findIndex(x=>x.id===editing);data[i]={...data[i],...o}}
   else data.push({id:Date.now().toString(36),...o});
@@ -251,6 +275,8 @@ const toast=(t,u)=>{undo=u;$('toastT').textContent=t;$('toast').style.display='f
 $('undo').onclick=()=>{if(undo){data=undo;save();render()}$('toast').style.display='none'};
 $('del').onclick=()=>{const prev=data.slice();data=data.filter(d=>d.id!==editing);save();render();$('dlg').close();toast('已刪除',prev)};
 
+document.addEventListener('change',e=>{const id=e.target.dataset.t;if(!id)return;const d=data.find(x=>x.id===id);const today=local(new Date()).slice(0,10);
+  if(data.some(x=>x.flow===d.flow&&x.daily))d.doneOn=e.target.checked?today:'';else d.status=e.target.checked?'done':'doing';save();render()});
 document.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;
   if(t.dataset.e)openForm(data.find(d=>d.id===t.dataset.e));
