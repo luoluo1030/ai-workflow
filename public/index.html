@@ -182,7 +182,12 @@ const when=d=>d.daily?`<span class="badge auto">每天 ${esc(d.daily)} 自動</s
 const badge=s=>`<span class="badge ${esc(s)}">${ST[s]||''}</span>`;
 const $=id=>document.getElementById(id);
 const byStart=(a,b)=>a.start.localeCompare(b.start);
-let flow='';
+let flow='',runs=[];
+const hm=iso=>{const d=new Date(iso);return `${pad(d.getHours())}:${pad(d.getMinutes())}`};
+const md=iso=>{const d=new Date(iso);return `${d.getMonth()+1}/${d.getDate()}`};
+const sec=(a,b)=>{if(!a||!b)return'';const s=Math.round((new Date(b)-new Date(a))/1e3);return s<60?`${s} 秒`:`${Math.floor(s/60)} 分 ${s%60} 秒`};
+const res=r=>r.status!=='completed'?'<span class="badge doing">執行中</span>':r.result==='success'?'<span class="badge done">成功</span>':`<span class="badge fail">${esc(r.result||'失敗')}</span>`;
+
 
 function render(){
   const flows=[...new Set(data.map(d=>d.flow))];
@@ -198,7 +203,8 @@ function render(){
   const shown=flow?[flow]:flows;
   $('flows').innerHTML=shown.length?shown.map(f=>{
     const s=data.filter(d=>d.flow===f).sort(byStart);
-    return `<div class="flow">${flow?'':`<h2>${esc(f)}${s.some(d=>d.daily)?' · 每日自動':''}</h2>`}<div class="pipe">${s.map((d,i)=>{
+    const run=runs.find(r=>r.flow===f);
+    return `<div class="flow">${flow?'':`<h2>${esc(f)}${s.some(d=>d.daily)?' · 每日自動':''}</h2>`}${run?`<div class="meta" style="margin:-4px 0 10px">最近一次實際執行：${esc(md(run.start))} ${esc(hm(run.start))} → ${esc(hm(run.end))} · ${esc(sec(run.start,run.end))} ${res(run)}</div>`:''}<div class="pipe">${s.map((d,i)=>{
       const nxt=s[i+1],extra=d.next.filter(n=>!nxt||n!==nxt.ai);
       return `<button class="node" data-e="${esc(d.id)}" style="--c:${color(d.ai)}">
         <div class="meta">${chip(d.ai)}${badge(d.status)}</div>
@@ -261,12 +267,8 @@ $('ioGo').onclick=async()=>{
   try{const v=JSON.parse($('ioTxt').value);if(!Array.isArray(v))throw 0;const prev=data.slice();data=v.map(d=>({next:[],status:'todo',...d,id:String(d.id||Math.random().toString(36).slice(2))}));save();render();$('io').close();toast('已匯入',prev)}
   catch(e){$('ioT').textContent='格式不對，請貼上從「備份」複製的內容'}
 };
-const hm=iso=>{const d=new Date(iso);return `${pad(d.getHours())}:${pad(d.getMinutes())}`};
-const md=iso=>{const d=new Date(iso);return `${d.getMonth()+1}/${d.getDate()}`};
-const sec=(a,b)=>{if(!a||!b)return'';const s=Math.round((new Date(b)-new Date(a))/1e3);return s<60?`${s} 秒`:`${Math.floor(s/60)} 分 ${s%60} 秒`};
-const res=r=>r.status!=='completed'?'<span class="badge doing">執行中</span>':r.result==='success'?'<span class="badge done">成功</span>':`<span class="badge fail">${esc(r.result||'失敗')}</span>`;
 fetch('/api/runs').then(r=>r.ok?r.json():null).then(v=>{
-  if(!Array.isArray(v)||!v.length)return;$('auto').hidden=false;
+  if(!Array.isArray(v)||!v.length)return;runs=v;render();$('auto').hidden=false;
   $('runs').innerHTML=v.map(r=>`<details><summary>${chip(r.name)}<b>${esc(md(r.start))} ${esc(hm(r.start))} → ${esc(hm(r.end))}</b><span>${esc(sec(r.start,r.end))}</span>${res(r)}</summary>
     <div class="body"><div class="steps">${r.steps.map(s=>`<div><span>${esc(s.name)}</span><em>${esc(sec(s.start,s.end))}</em></div>`).join('')}</div>
     <a href="${esc(r.url)}" style="color:var(--acc);font-size:13px">在 GitHub 查看</a></div></details>`).join('');

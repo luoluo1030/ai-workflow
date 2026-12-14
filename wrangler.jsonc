@@ -2,7 +2,7 @@
   "name": "ai-workflow",
   "main": "src/worker.js",
   "compatibility_date": "2026-11-01",
-  "vars": { "AUTO_REPOS": "luoluo1030/daily-morning-report" },
+  "vars": { "AUTO_REPOS": "每日晨報=luoluo1030/daily-morning-report" },
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "d1_databases": [
     { "binding": "DB", "database_name": "ai-workflow", "database_id": "3d028d15-bb96-4c85-8a8d-a62443e6de29" }

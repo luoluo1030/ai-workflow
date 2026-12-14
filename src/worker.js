@@ -30,12 +30,14 @@ async function runs(env) {
     headers: { Authorization: 'Bearer ' + env.GH_TOKEN, 'User-Agent': 'ai-workflow', Accept: 'application/vnd.github+json' },
   }).then(r => { if (!r.ok) throw new Error(path + ' ' + r.status); return r.json(); });
   const out = [];
-  for (const repo of (env.AUTO_REPOS || '').split(',').map(s => s.trim()).filter(Boolean)) {
+  // AUTO_REPOS 格式：「流程名稱=owner/repo」，多個用逗號分隔
+  for (const item of (env.AUTO_REPOS || '').split(',').map(s => s.trim()).filter(Boolean)) {
+    const [flow, repo] = item.includes('=') ? item.split('=').map(s => s.trim()) : ['', item];
     const { workflow_runs } = await gh(`repos/${repo}/actions/runs?per_page=14`);
     for (const r of workflow_runs) {
       const { jobs } = await gh(`repos/${repo}/actions/runs/${r.id}/jobs`);
       out.push({
-        repo, name: r.name, url: r.html_url, start: r.run_started_at, end: r.updated_at,
+        repo, flow, name: r.name, url: r.html_url, start: r.run_started_at, end: r.updated_at,
         status: r.status, result: r.conclusion,
         steps: jobs.flatMap(j => j.steps || []).map(s => ({ name: s.name, start: s.started_at, end: s.completed_at, result: s.conclusion })),
       });
