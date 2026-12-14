@@ -1,7 +1,7 @@
 # 多 AI 協作工作流紀錄
 
-記錄每一步由哪個 AI 負責、做了什麼、花多久、產出什麼、交給誰。
+記錄每一步由哪個 AI 或網站負責、做了什麼、花多久、產出什麼、交給誰。
 
-- 線上使用：https://luoluo1030.github.io/ai-workflow/
-- 共用資料在 `data.json`，網站打開時自動讀取（電腦、手機看到同一份）。在網頁上修改後按「備份」複製，貼進 data.json 存檔即可同步。
-- 整個工具只有一個檔案：`index.html`，沒有需要安裝的東西。
+- 部署在 Cloudflare Workers：網頁在 `public/`，API 在 `src/worker.js`，資料存在 D1。
+- 登入由 Cloudflare Access 負責，只有允許的帳號能打開網站和讀寫資料。
+- 推到 `main` 後，Cloudflare 會自動重新部署。
