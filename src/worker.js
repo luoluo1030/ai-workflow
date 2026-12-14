@@ -3,10 +3,11 @@
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    if (url.pathname !== '/api/data') return env.ASSETS.fetch(req);
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     // shortcut: 只檢查 Access 標頭存在，沒驗 JWT 簽章；Access 一定要保持開啟
     if (!req.headers.get('cf-access-authenticated-user-email')) return new Response('未登入', { status: 401 });
 
+    if (url.pathname === '/api/runs') return runs(env);
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS store (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
     if (req.method === 'GET') {
       const row = await env.DB.prepare("SELECT v FROM store WHERE k='steps'").first();
@@ -21,3 +22,24 @@ export default {
     return new Response('不支援', { status: 405 });
   },
 };
+
+// 直接讀 GitHub Actions 的執行紀錄：每次執行與每個步驟的開始、結束時間
+async function runs(env) {
+  if (!env.GH_TOKEN) return new Response('尚未設定 GH_TOKEN', { status: 501 });
+  const gh = path => fetch('https://api.github.com/' + path, {
+    headers: { Authorization: 'Bearer ' + env.GH_TOKEN, 'User-Agent': 'ai-workflow', Accept: 'application/vnd.github+json' },
+  }).then(r => { if (!r.ok) throw new Error(path + ' ' + r.status); return r.json(); });
+  const out = [];
+  for (const repo of (env.AUTO_REPOS || '').split(',').map(s => s.trim()).filter(Boolean)) {
+    const { workflow_runs } = await gh(`repos/${repo}/actions/runs?per_page=14`);
+    for (const r of workflow_runs) {
+      const { jobs } = await gh(`repos/${repo}/actions/runs/${r.id}/jobs`);
+      out.push({
+        repo, name: r.name, url: r.html_url, start: r.run_started_at, end: r.updated_at,
+        status: r.status, result: r.conclusion,
+        steps: jobs.flatMap(j => j.steps || []).map(s => ({ name: s.name, start: s.started_at, end: s.completed_at, result: s.conclusion })),
+      });
+    }
+  }
+  return Response.json(out.sort((a, b) => b.start.localeCompare(a.start)));
+}

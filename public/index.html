@@ -69,6 +69,16 @@ header p{color:var(--mut);margin:6px 0 0;font-size:15px}
 <section class="wrap flows" id="flows"></section>
 
 <style>
+#auto{padding-block:0 24px}#auto[hidden]{display:none}
+#auto .box{padding-bottom:8px}
+.steps{display:grid;gap:4px;font-size:13px}
+.steps div{display:grid;grid-template-columns:minmax(0,1fr) 4.5em;gap:8px}
+.steps em{font-style:normal;color:var(--mut);text-align:right}
+.badge.fail{background:#fee2e2;color:#991b1b}
+</style>
+<section class="wrap" id="auto" hidden><div class="box"><h2>每日自動執行紀錄 <span style="font-weight:400;color:var(--mut);font-size:13px">直接讀取 GitHub Actions</span></h2><div id="runs"></div></div></section>
+
+<style>
 .lower{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;padding-block:8px 64px}
 @media(max-width:860px){.lower{grid-template-columns:minmax(0,1fr)}}
 .box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 18px}
@@ -251,6 +261,16 @@ $('ioGo').onclick=async()=>{
   try{const v=JSON.parse($('ioTxt').value);if(!Array.isArray(v))throw 0;const prev=data.slice();data=v.map(d=>({next:[],status:'todo',...d,id:String(d.id||Math.random().toString(36).slice(2))}));save();render();$('io').close();toast('已匯入',prev)}
   catch(e){$('ioT').textContent='格式不對，請貼上從「備份」複製的內容'}
 };
+const hm=iso=>{const d=new Date(iso);return `${pad(d.getHours())}:${pad(d.getMinutes())}`};
+const md=iso=>{const d=new Date(iso);return `${d.getMonth()+1}/${d.getDate()}`};
+const sec=(a,b)=>{if(!a||!b)return'';const s=Math.round((new Date(b)-new Date(a))/1e3);return s<60?`${s} 秒`:`${Math.floor(s/60)} 分 ${s%60} 秒`};
+const res=r=>r.status!=='completed'?'<span class="badge doing">執行中</span>':r.result==='success'?'<span class="badge done">成功</span>':`<span class="badge fail">${esc(r.result||'失敗')}</span>`;
+fetch('/api/runs').then(r=>r.ok?r.json():null).then(v=>{
+  if(!Array.isArray(v)||!v.length)return;$('auto').hidden=false;
+  $('runs').innerHTML=v.map(r=>`<details><summary>${chip(r.name)}<b>${esc(md(r.start))} ${esc(hm(r.start))} → ${esc(hm(r.end))}</b><span>${esc(sec(r.start,r.end))}</span>${res(r)}</summary>
+    <div class="body"><div class="steps">${r.steps.map(s=>`<div><span>${esc(s.name)}</span><em>${esc(sec(s.start,s.end))}</em></div>`).join('')}</div>
+    <a href="${esc(r.url)}" style="color:var(--acc);font-size:13px">在 GitHub 查看</a></div></details>`).join('');
+}).catch(()=>{});
 render();pull();
 document.addEventListener('visibilitychange',()=>{if(online&&!document.hidden)pull()});
 }
