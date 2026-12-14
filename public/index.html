@@ -157,7 +157,7 @@ let online=false;
 const note=t=>{$('sync').textContent=t};
 const push=()=>fetch('/api/data',{method:'PUT',body:JSON.stringify(data)}).then(r=>{if(!r.ok)throw 0;note('已同步 ✓')}).catch(()=>note('同步失敗，資料先存在這台裝置，重新整理再試一次'));
 const save=()=>{store();if(online){note('同步中…');push()}};
-const pull=()=>fetch('/api/data',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(v=>{
+const pull=()=>fetch('/api/data',{cache:'no-store'}).then(r=>{if(r.status===401)note('還沒設定好 Access 登入，資料不會同步');else if(!r.ok&&location.hostname.endsWith('workers.dev'))note('連不上雲端，資料不會同步');return r.ok?r.json():null}).then(v=>{
   if(!Array.isArray(v))return;online=true;
   if(!v.length&&data.some(d=>!d.sample)){note('把這台裝置的資料上傳中…');push();return}
   data=v;store();render();note('已同步 ✓');
