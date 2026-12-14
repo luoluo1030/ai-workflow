@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>多 AI 協作工作流紀錄</title>
+<meta name="claude:search" content="A log for multi-AI collaboration workflows: each step records which AI did which task, when it started and ended, its input and output, and which AIs it hands off to next. Shown as a dark navy timeline with handoff arrows and a summary of handoffs between AIs. Similar to a kanban log, relay diagram or pipeline tracker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a2540;--bg2:#0f3157;--line:#24507e;--ink:#fff;--mut:#a9c3dc;--sky:#8fd3ff;--pink:#ff5c8a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk","Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-weight:300;line-height:1.05;margin:0}
+button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg2);cursor:pointer}
+button.pri{background:var(--pink);border-color:var(--pink);color:#fff;font-weight:600}
+:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+.wrap{max-width:1240px;margin:auto;padding:0 clamp(16px,4vw,40px)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:32px 0 20px;border-bottom:1px solid var(--line)}
+header h1{font-size:clamp(32px,6vw,52px)}
+header p{color:var(--mut);margin:8px 0 18px;max-width:60ch}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.bar select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg2);padding:0 12px}
+.stats{display:flex;flex-wrap:wrap;gap:28px;margin-top:22px}
+.stats b{display:block;font-size:36px;font-weight:300;color:var(--sky);line-height:1}
+.stats span{color:var(--mut);font-size:14px}
+</style>
+<header><div class="wrap">
+  <h1>多 AI 協作工作流</h1>
+  <p>每一步記下：哪個 AI、做什麼、什麼時候、產出什麼、交給誰。資料存在這個瀏覽器裡，記得定期「備份」。</p>
+  <div class="bar">
+    <button class="pri" id="add">＋ 新增步驟</button>
+    <select id="flowSel" aria-label="篩選流程"></select>
+    <button id="exp">備份 (複製 JSON)</button>
+    <button id="imp">匯入</button>
+  </div>
+  <div class="stats" id="stats"></div>
+</div></header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:32px;padding:28px 0 60px}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.sample{font-size:13px;color:var(--mut);margin:0 0 12px}
+.tl{list-style:none;margin:0;padding:0;border-left:2px solid var(--line)}
+.st{position:relative;margin:0 0 18px 18px;padding:16px;background:var(--bg2);border-radius:14px}
+.st::before{content:"";position:absolute;left:-26px;top:22px;width:12px;height:12px;border-radius:50%;background:var(--c)}
+.top{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.chip{display:inline-block;padding:2px 10px;border-radius:99px;background:var(--c);color:#0a2540;font-weight:700;font-size:14px}
+.time{color:var(--mut);font-size:14px}
+.status{font-size:13px;padding:2px 8px;border-radius:6px;border:1px solid var(--line)}
+.status.done{color:var(--sky)}.status.doing{color:var(--pink);border-color:var(--pink)}
+.st h3{margin:10px 0 4px;font-size:19px;font-weight:600}
+.st p{margin:4px 0;white-space:pre-wrap}
+.io{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:10px;font-size:14px}
+.io div{background:var(--bg);border-radius:10px;padding:8px 10px;white-space:pre-wrap}
+.io i{display:block;font-style:normal;color:var(--mut);font-size:13px}
+@media(max-width:520px){.io{grid-template-columns:minmax(0,1fr)}}
+.next{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;color:var(--pink);font-weight:700}
+.acts{margin-left:auto;display:flex;gap:6px}
+.acts button{min-height:36px;padding:0 10px;font-size:14px}
+aside h2{font-size:26px;margin-bottom:12px}
+.row{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 2.5em;gap:8px;align-items:center;margin:6px 0;font-size:14px}
+.row .b{height:14px;border-radius:7px;background:var(--c)}
+.row em{font-style:normal;color:var(--mut);text-align:right}
+aside section{margin-bottom:28px}
+.empty{color:var(--mut);padding:24px 0}
+</style>
+<div class="wrap"><main>
+  <section>
+    <p class="sample" id="sampleNote">目前是範例資料，新增或匯入後可在「備份」旁刪掉範例。</p>
+    <ol class="tl" id="tl"></ol>
+  </section>
+  <aside>
+    <section><h2>各 AI 工作量</h2><div id="load"></div></section>
+    <section><h2>交接路線</h2><div id="hand"></div></section>
+  </aside>
+</main></div>
+
+<style>
+dialog{max-width:640px;width:calc(100% - 24px);background:var(--bg2);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px}
+dialog::backdrop{background:#0008}
+dialog h2{font-size:28px;margin-bottom:12px}
+.f{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.f label{display:grid;gap:4px;font-size:14px;color:var(--mut)}
+.f .w{grid-column:1/-1}
+.f input,.f textarea,.f select{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px}
+.f textarea{min-height:70px;resize:vertical}
+@media(max-width:520px){.f{grid-template-columns:minmax(0,1fr)}}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--sky);color:#0a2540;padding:10px 16px;border-radius:12px;display:none;gap:12px;align-items:center;font-weight:600}
+.toast button{min-height:36px;background:#0a2540;color:#fff;border:0}
+</style>
+<dialog id="dlg"><form id="frm" method="dialog">
+  <h2 id="dlgT">新增步驟</h2>
+  <div class="f">
+    <label>流程名稱<input name="flow" list="flows" required placeholder="例：伍輪週表更新"></label>
+    <label>負責的 AI<input name="ai" list="ais" required placeholder="例：Claude"></label>
+    <label class="w">工作項目<input name="task" required></label>
+    <label class="w">說明 / 用的提示詞<textarea name="desc"></textarea></label>
+    <label>收到的輸入<textarea name="input"></textarea></label>
+    <label>產出<textarea name="output"></textarea></label>
+    <label>開始<input type="datetime-local" name="start" required></label>
+    <label>結束<input type="datetime-local" name="end"></label>
+    <label>狀態<select name="status"><option value="todo">待辦</option><option value="doing">進行中</option><option value="done">完成</option></select></label>
+    <label>交給（多個用逗號分隔）<input name="next" list="ais" placeholder="例：Gemini, 我自己"></label>
+  </div>
+  <div class="bar" style="margin-top:16px;justify-content:flex-end">
+    <button type="button" id="cancel">取消</button><button class="pri" value="ok">儲存</button>
+  </div>
+</form></dialog>
+
+<dialog id="io"><h2 id="ioT"></h2><textarea id="ioTxt" style="width:100%;min-height:240px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:14px"></textarea>
+<div class="bar" style="margin-top:12px;justify-content:flex-end"><button id="ioClose">關閉</button><button class="pri" id="ioGo"></button></div></dialog>
+
+<datalist id="flows"></datalist><datalist id="ais"></datalist>
+<div class="toast" id="toast"><span id="toastT"></span><button id="undo">復原</button></div>
+
+<script>
+{
+const KEY='aiflow.v1';
+const pad=n=>String(n).padStart(2,'0');
+const local=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const ago=(h)=>local(new Date(Date.now()-h*36e5));
+const SAMPLE=[
+ {id:'s1',flow:'直播精華影片',ai:'Claude',task:'整理直播逐字稿、挑出 5 個笑點',desc:'丟入 3 小時逐字稿，請它標出時間碼',input:'直播逐字稿 .txt',output:'5 段精華時間碼＋標題建議',start:ago(5),end:ago(4.5),status:'done',next:['ChatGPT'],sample:1},
+ {id:'s2',flow:'直播精華影片',ai:'ChatGPT',task:'寫影片腳本與字幕梗',desc:'',input:'Claude 的精華清單',output:'腳本草稿',start:ago(4.4),end:ago(3.8),status:'done',next:['Gemini','我自己'],sample:1},
+ {id:'s3',flow:'直播精華影片',ai:'Gemini',task:'產生縮圖構想 3 款',desc:'',input:'腳本草稿',output:'縮圖文案＋構圖',start:ago(3.7),end:ago(3.4),status:'done',next:['我自己'],sample:1},
+ {id:'s4',flow:'直播精華影片',ai:'我自己',task:'剪輯、上字幕、上傳',desc:'',input:'腳本＋縮圖構想',output:'',start:ago(3),end:'',status:'doing',next:[],sample:1},
+];
+let data;try{data=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!Array.isArray(data))data=SAMPLE.slice();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const color=n=>{let h=0;for(const c of n)h=(h*31+c.charCodeAt(0))%360;return `hsl(${h} 85% 72%)`};
+const fmt=s=>s?s.replace('T',' '):'';
+const dur=(a,b)=>{if(!a||!b)return'';const m=Math.round((new Date(b)-new Date(a))/6e4);return m<60?`${m} 分`:`${(m/60).toFixed(1)} 小時`};
+const ST={todo:'待辦',doing:'進行中',done:'完成'};
+const $=id=>document.getElementById(id);
+let flow='';
+
+function render(){
+  const flows=[...new Set(data.map(d=>d.flow))];
+  if(flow&&!flows.includes(flow))flow='';
+  $('flowSel').innerHTML='<option value="">全部流程</option>'+flows.map(f=>`<option ${f===flow?'selected':''}>${esc(f)}</option>`).join('');
+  $('flows').innerHTML=flows.map(f=>`<option value="${esc(f)}">`).join('');
+  const ais=[...new Set(data.flatMap(d=>[d.ai,...d.next]).concat(['Claude','ChatGPT','Gemini','Perplexity','Claude Code','我自己']))];
+  $('ais').innerHTML=ais.map(a=>`<option value="${esc(a)}">`).join('');
+  $('sampleNote').innerHTML=data.some(d=>d.sample)?'目前是範例資料。<button id="clr" style="min-height:32px;font-size:13px">清除範例</button>':'';
+  const list=data.filter(d=>!flow||d.flow===flow).sort((a,b)=>a.start.localeCompare(b.start));
+  const mins=list.reduce((t,d)=>t+(d.start&&d.end?(new Date(d.end)-new Date(d.start))/6e4:0),0);
+  $('stats').innerHTML=[[list.length,'步驟'],[new Set(list.map(d=>d.ai)).size,'參與 AI'],[list.filter(d=>d.status!=='done').length,'未完成'],[(mins/60).toFixed(1),'總工時 (小時)']].map(([n,l])=>`<div><b>${n}</b><span>${l}</span></div>`).join('');
+  $('tl').innerHTML=list.length?list.map(d=>`<li class="st" style="--c:${color(d.ai)}">
+    <div class="top"><span class="chip">${esc(d.ai)}</span><span class="time">${esc(fmt(d.start))}${d.end?' → '+esc(fmt(d.end).slice(11)):''} ${esc(dur(d.start,d.end))}</span><span class="status ${esc(d.status)}">${ST[d.status]||''}</span>
+    <span class="acts"><button data-e="${esc(d.id)}">編輯</button><button data-d="${esc(d.id)}">刪除</button></span></div>
+    <h3>${esc(d.task)}</h3>${flow?'':`<div class="time">${esc(d.flow)}</div>`}
+    ${d.desc?`<p>${esc(d.desc)}</p>`:''}
+    ${d.input||d.output?`<div class="io"><div><i>輸入</i>${esc(d.input)||'—'}</div><div><i>產出</i>${esc(d.output)||'—'}</div></div>`:''}
+    ${d.next.length?`<div class="next">→ ${d.next.map(n=>`<span class="chip" style="--c:${color(n)}">${esc(n)}</span>`).join('')}</div>`:''}
+  </li>`).join(''):'<li class="empty">還沒有步驟，按「新增步驟」開始。</li>';
+  const cnt={};list.forEach(d=>cnt[d.ai]=(cnt[d.ai]||0)+1);
+  const mx=Math.max(1,...Object.values(cnt));
+  $('load').innerHTML=Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(([a,n])=>`<div class="row" style="--c:${color(a)}"><span>${esc(a)}</span><div class="b" style="width:${n/mx*100}%"></div><em>${n}</em></div>`).join('')||'<p class="empty">—</p>';
+  const h={};list.forEach(d=>d.next.forEach(n=>{const k=d.ai+' → '+n;h[k]=(h[k]||0)+1}));
+  const hx=Math.max(1,...Object.values(h));
+  $('hand').innerHTML=Object.entries(h).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<div class="row" style="--c:var(--pink)"><span>${esc(k)}</span><div class="b" style="width:${n/hx*100}%"></div><em>${n}</em></div>`).join('')||'<p class="empty">—</p>';
+}
+
+let editing=null;
+function openForm(d){
+  editing=d?d.id:null;$('dlgT').textContent=d?'編輯步驟':'新增步驟';
+  const f=$('frm');f.reset();
+  const last=data.filter(x=>!flow||x.flow===flow).sort((a,b)=>a.start.localeCompare(b.start)).at(-1);
+  const v=d||{flow:flow||last?.flow||'',ai:last?.next[0]||'',start:local(new Date()),status:'doing',input:last?.output||''};
+  for(const k of['flow','ai','task','desc','input','output','start','end','status'])f[k].value=v[k]||'';
+  f.next.value=(v.next||[]).join(', ');
+  $('dlg').showModal();
+}
+$('add').onclick=()=>openForm();
+$('cancel').onclick=()=>$('dlg').close();
+$('frm').onsubmit=e=>{
+  const f=e.target,o={};
+  for(const k of['flow','ai','task','desc','input','output','start','end','status'])o[k]=f[k].value.trim();
+  o.next=f.next.value.split(/[,，、]/).map(s=>s.trim()).filter(Boolean);
+  if(editing){const i=data.findIndex(x=>x.id===editing);data[i]={...data[i],...o}}
+  else data.push({id:Date.now().toString(36),...o});
+  save();render();
+};
+$('flowSel').onchange=e=>{flow=e.target.value;render()};
+
+let undo=null,tt;
+const toast=(t,u)=>{undo=u;$('toastT').textContent=t;$('toast').style.display='flex';clearTimeout(tt);tt=setTimeout(()=>$('toast').style.display='none',6000)};
+$('undo').onclick=()=>{if(undo){data=undo;save();render()}$('toast').style.display='none'};
+
+document.addEventListener('click',e=>{
+  const t=e.target;
+  if(t.dataset.e)openForm(data.find(d=>d.id===t.dataset.e));
+  if(t.dataset.d){const prev=data.slice();data=data.filter(d=>d.id!==t.dataset.d);save();render();toast('已刪除',prev)}
+  if(t.id==='clr'){const prev=data.slice();data=data.filter(d=>!d.sample);save();render();toast('已清除範例',prev)}
+});
+
+let mode;
+$('exp').onclick=()=>{mode='exp';$('ioT').textContent='備份';$('ioTxt').value=JSON.stringify(data,null,1);$('ioGo').textContent='複製';$('io').showModal()};
+$('imp').onclick=()=>{mode='imp';$('ioT').textContent='貼上備份的 JSON';$('ioTxt').value='';$('ioGo').textContent='匯入（取代目前資料）';$('io').showModal()};
+$('ioClose').onclick=()=>$('io').close();
+$('ioGo').onclick=async()=>{
+  if(mode==='exp'){try{await navigator.clipboard.writeText($('ioTxt').value);$('ioGo').textContent='已複製 ✓'}catch(e){$('ioTxt').select();$('ioGo').textContent='請按 Ctrl+C'}return}
+  try{const v=JSON.parse($('ioTxt').value);if(!Array.isArray(v))throw 0;const prev=data.slice();data=v.map(d=>({next:[],status:'todo',...d,id:String(d.id||Math.random().toString(36).slice(2))}));save();render();$('io').close();toast('已匯入',prev)}
+  catch(e){$('ioT').textContent='格式不對，請貼上從「備份」複製的內容'}
+};
+render();
+}
+</script>
+</body>
+</html>
