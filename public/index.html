@@ -80,14 +80,16 @@ header p{color:var(--mut);margin:6px 0 0;font-size:15px}
 <section class="wrap flows" id="flows"></section>
 
 <style>
-#auto{padding-block:0 24px}#auto[hidden]{display:none}
+#auto{padding-block:0 24px}
+.day>summary b{flex:none}.hrow{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:6px 0;font-size:14px;border-top:1px dashed var(--line)}.hrow:first-child{border-top:0}.hrow .t{font-weight:500}.hrow button{min-height:30px;font-size:12px;padding:0 8px}
+.xf{font-size:14px;margin-top:6px;padding:8px 12px;border-radius:8px;background:var(--soft)}
 #auto .box{padding-bottom:8px}
 .steps{display:grid;gap:4px;font-size:13px}
 .steps div{display:grid;grid-template-columns:minmax(0,1fr) 4.5em;gap:8px}
 .steps em{font-style:normal;color:var(--mut);text-align:right}
 .badge.fail{background:#fee2e2;color:#991b1b}
 </style>
-<section class="wrap" id="auto" hidden><div class="box"><h2>每日自動執行紀錄 <span style="font-weight:400;color:var(--mut);font-size:13px">直接讀取 GitHub Actions</span></h2><div id="runs"></div></div></section>
+<section class="wrap" id="auto"><div class="box"><h2>執行歷史 <span style="font-weight:400;color:var(--mut);font-size:13px">依日期查看：自動排程、手動紀錄與完成的待辦</span></h2><div id="runs"></div></div></section>
 
 <style>
 .lower{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;padding-block:8px 64px}
@@ -151,10 +153,22 @@ dialog h2{font-size:20px;font-weight:600;margin-bottom:16px}
     <label>狀態<select name="status"><option value="todo">待辦</option><option value="doing">進行中</option><option value="done">完成</option></select></label>
     <label>交給（逗號分隔）<input name="next" list="ais" placeholder="例：Gemini, 我自己"></label>
     <label>每日自動執行時間（留空＝手動）<input type="time" name="daily"></label>
+    <label class="w">交給的具體步驟（選填，可跨流程）<select name="nextStep"></select></label>
+    <p class="w also" id="carry" style="margin:0"></p>
   </div>
   <div class="foot"><button type="button" class="del" id="del">刪除</button><button type="button" id="cancel">取消</button><button class="pri" value="ok">儲存</button></div>
 </form></dialog>
 
+<dialog id="hdlg"><form id="hfrm" method="dialog"><h2 id="hT">記錄今天的執行</h2>
+  <div class="f">
+    <label>日期<input type="date" name="date" required></label>
+    <label>結果<select name="result"><option value="success">成功</option><option value="partial">部分完成</option><option value="failure">失敗</option></select></label>
+    <label>開始<input type="time" name="start" required></label>
+    <label>結束<input type="time" name="end"></label>
+    <label class="w">備註（失敗步驟、成果連結等）<textarea name="note"></textarea></label>
+  </div>
+  <div class="foot"><button type="button" id="hcancel">取消</button><button class="pri" value="ok">儲存</button></div>
+</form></dialog>
 <dialog id="io"><h2 id="ioT"></h2><textarea id="ioTxt" style="min-height:240px;font-size:13px"></textarea>
 <div class="foot"><button id="ioClose">關閉</button><button class="pri" id="ioGo"></button></div></dialog>
 
@@ -180,11 +194,15 @@ let online=false;
 const note=t=>{$('sync').textContent=t};
 const push=()=>fetch('/api/data',{method:'PUT',body:JSON.stringify(data)}).then(r=>{if(!r.ok)throw 0;note('已同步 ✓')}).catch(()=>note('同步失敗，資料先存在這台裝置，重新整理再試一次'));
 const save=()=>{store();if(online){note('同步中…');push()}};
+let hist;try{hist=JSON.parse(localStorage.getItem(KEY+'.h'))}catch(e){}
+if(!Array.isArray(hist))hist=[];
+const saveH=()=>{try{localStorage.setItem(KEY+'.h',JSON.stringify(hist))}catch(e){}if(online)fetch('/api/data?k=history',{method:'PUT',body:JSON.stringify(hist)}).catch(()=>note('歷史同步失敗'))};
+const pullH=()=>fetch('/api/data?k=history',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(v=>{if(!Array.isArray(v))return;if(!v.length&&hist.length){saveH();return}hist=v;try{localStorage.setItem(KEY+'.h',JSON.stringify(hist))}catch(e){}renderH()}).catch(()=>{});
 const pull=()=>fetch('/api/data',{cache:'no-store'}).then(r=>{if(r.status===401)note('還沒設定好 Access 登入，資料不會同步');else if(!r.ok&&location.hostname.endsWith('workers.dev'))note('連不上雲端，資料不會同步');return r.ok?r.json():null}).then(v=>{
   if(!Array.isArray(v))return;online=true;
   if(!v.length&&data.some(d=>!d.sample)){note('把這台裝置的資料上傳中…');push();return}
   data=v;store();render();note('已同步 ✓');
-}).catch(()=>{});
+}).then(()=>online&&pullH()).catch(()=>{});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const color=n=>{let h=0;for(const c of n)h=(h*31+c.charCodeAt(0))%360;return `hsl(${h} 70% 55%)`};
 const chip=n=>`<span class="chip" style="--c:${color(n)}">${esc(n)}</span>`;
@@ -224,16 +242,25 @@ function render(){
     const runl=run?`最近實際執行 ${esc(md(run.start))} ${esc(hm(run.start))} → ${esc(hm(run.end))} · 本次執行 ${esc(sec(run.start,run.end))} ${res(run)}`
       :ends.length?`最近紀錄 ${esc(fmt(st))} → ${esc(ends.at(-1).slice(11))} · 本次執行 ${esc(dur(st,ends.at(-1)))}`:'';
     const links=s.filter(d=>d.link);
+    const up=data.filter(x=>x.flow!==f&&x.nextStep&&s.some(d=>d.id===x.nextStep));
+    const down=s.map(d=>d.nextStep&&data.find(x=>x.id===d.nextStep)).filter(x=>x&&x.flow!==f);
+    const src=run?.source;
+    const xf=up.map(u=>{const t=data.filter(x=>x.flow===u.flow&&x.end).map(x=>x.end).sort().at(-1);
+      const st=src?(src.status==='ready'?`<span class="badge done">素材已就緒</span> ${esc(src.date.slice(5).replace('-','/'))} ${esc(src.modified)} 版`:`<span class="badge fail">素材待補</span> ${src.date?'最新為 '+esc(src.date.slice(5).replace('-','/'))+' 版':'找不到檔案'}`):(t?`最近紀錄 ${esc(fmt(t))}`:'');
+      return `<div class="xf">承接「${esc(u.flow)}」：${esc(u.task)} ${st}</div>`}).join('')+down.map(x=>`<div class="xf">交給「${esc(x.flow)}」：${esc(x.task)}</div>`).join('');
+    const canLog=auto.length&&!run;
     return `<div class="flow"><div class="fh"><h2>${esc(f)}</h2><span class="sched">${sched}</span></div>
       ${runl?`<div class="runl">${runl}</div>`:''}
-      ${links.length?`<div class="gos">${links.map(d=>`<a class="go" href="${esc(d.link)}">${esc(d.linkName||'開啟：'+d.task)}</a>`).join('')}</div>`:''}
+      ${xf}
+      ${links.length||canLog?`<div class="gos">${links.map(d=>`<a class="go" href="${esc(d.link)}">${esc(d.linkName||'開啟：'+d.task)}</a>`).join('')}${canLog?`<button data-log="${esc(f)}">記錄今天的執行</button>`:''}</div>`:''}
       ${mine.length?`<div class="todo"><b>我的待辦</b>${mine.map(d=>{const ok=!isTodo(d);return `<label><input type="checkbox" data-t="${esc(d.id)}" ${ok?'checked':''}><span class="${ok?'ok':''}">${esc(d.task)}</span><span class="also">${auto.length?'今天':''}</span></label>`}).join('')}</div>`:''}
       <details ${flow?'open':''}><summary>查看步驟（${s.length}）</summary><div class="pipe">${s.map((d,i)=>{
-      const nxt=s[i+1],extra=d.next.filter(n=>!nxt||n!==nxt.ai);
+      const nxt=s[i+1],ns=d.nextStep&&data.find(x=>x.id===d.nextStep),extra=ns?[]:d.next.filter(n=>!nxt||n!==nxt.ai);
       return `<button class="node" data-e="${esc(d.id)}" style="--c:${color(d.ai)}">
         <div class="meta">${chip(d.ai)}${badge(d.status)}</div>
         <h3>${esc(d.task)}</h3>
         <div class="meta">${when(d)}${d.end&&d.end!==d.start?' · '+esc(dur(d.start,d.end)):''}</div>
+        ${ns&&(ns!==nxt||ns.flow!==f)?`<div class="also">交給 ${ns.flow!==f?'「'+esc(ns.flow)+'」':''}${esc(ns.ai)}：${esc(ns.task)}</div>`:''}
         ${extra.length?`<div class="also">也交給 ${extra.map(esc).join('、')}</div>`:''}
       </button>${nxt?'<span class="arrow"></span>':''}`}).join('')}</div></details></div>`}).join('')
     :'<p class="empty">還沒有步驟，按「新增步驟」開始。</p>';
@@ -255,7 +282,9 @@ function openForm(d){
   const f=$('frm');f.reset();
   const last=data.filter(x=>!flow||x.flow===flow).sort(byStart).at(-1);
   const v=d||{flow:flow||last?.flow||'',ai:last?.next[0]||'',start:local(new Date()),status:'doing',input:last?.output||''};
-  for(const k of['flow','ai','task','desc','input','output','linkName','link','start','end','status','daily'])f[k].value=v[k]||'';
+  f.nextStep.innerHTML='<option value="">（不指定）</option>'+data.filter(x=>x.id!==editing).sort((a,b)=>a.flow.localeCompare(b.flow)||byStart(a,b)).map(x=>`<option value="${esc(x.id)}">${esc(x.flow)}｜${esc(x.ai)}：${esc(x.task)}</option>`).join('');
+  $('carry').innerHTML=!d&&last&&(v.ai||v.input)?`已帶入上一步 ${esc(last.ai)}「${esc(last.task)}」的交接對象與產出 <button type="button" id="uncarry">清除</button>`:'';
+  for(const k of['flow','ai','task','desc','input','output','linkName','link','start','end','status','daily','nextStep'])f[k].value=v[k]||'';
   f.next.value=(v.next||[]).join(', ');
   $('dlg').showModal();
 }
@@ -263,7 +292,7 @@ $('add').onclick=()=>openForm();
 $('cancel').onclick=()=>$('dlg').close();
 $('frm').onsubmit=e=>{
   const f=e.target,o={};
-  for(const k of['flow','ai','task','desc','input','output','linkName','link','start','end','status','daily'])o[k]=f[k].value.trim();
+  for(const k of['flow','ai','task','desc','input','output','linkName','link','start','end','status','daily','nextStep'])o[k]=f[k].value.trim();
   o.next=f.next.value.split(/[,，、]/).map(s=>s.trim()).filter(Boolean);
   if(editing){const i=data.findIndex(x=>x.id===editing);data[i]={...data[i],...o}}
   else data.push({id:Date.now().toString(36),...o});
@@ -272,15 +301,22 @@ $('frm').onsubmit=e=>{
 
 let undo=null,tt;
 const toast=(t,u)=>{undo=u;$('toastT').textContent=t;$('toast').style.display='flex';clearTimeout(tt);tt=setTimeout(()=>$('toast').style.display='none',6000)};
-$('undo').onclick=()=>{if(undo){data=undo;save();render()}$('toast').style.display='none'};
+$('undo').onclick=()=>{if(typeof undo==='function')undo();else if(undo){data=undo;save();render()}$('toast').style.display='none'};
 $('del').onclick=()=>{const prev=data.slice();data=data.filter(d=>d.id!==editing);save();render();$('dlg').close();toast('已刪除',prev)};
 
 document.addEventListener('change',e=>{const id=e.target.dataset.t;if(!id)return;const d=data.find(x=>x.id===id);const today=local(new Date()).slice(0,10);
-  if(data.some(x=>x.flow===d.flow&&x.daily))d.doneOn=e.target.checked?today:'';else d.status=e.target.checked?'done':'doing';save();render()});
+  if(data.some(x=>x.flow===d.flow&&x.daily))d.doneOn=e.target.checked?today:'';else d.status=e.target.checked?'done':'doing';
+  hist=hist.filter(h=>!(h.kind==='todo'&&h.step===id&&h.date===today));
+  if(e.target.checked)hist.push({id:Date.now().toString(36),kind:'todo',step:id,flow:d.flow,text:d.task,date:today,at:local(new Date()).slice(11)});
+  save();saveH();render()});
 document.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;
   if(t.dataset.e)openForm(data.find(d=>d.id===t.dataset.e));
   if('f' in t.dataset){flow=t.dataset.f;render()}
+  if(t.id==='uncarry'){const f=$('frm');f.ai.value='';f.input.value='';$('carry').textContent=''}
+  if(t.dataset.log){const f=$('hfrm');f.reset();f.date.value=local(new Date()).slice(0,10);f.dataset.flow=t.dataset.log;$('hT').textContent='記錄今天的執行：'+t.dataset.log;
+    const a=data.filter(x=>x.flow===t.dataset.log&&x.daily).map(x=>x.daily).sort()[0];if(a)f.start.value=a;$('hdlg').showModal()}
+  if(t.dataset.hd){const prev=hist.slice();hist=hist.filter(h=>h.id!==t.dataset.hd);saveH();renderH();toastH('已刪除紀錄',prev)}
   if(t.id==='clr'){const prev=data.slice();data=data.filter(d=>!d.sample);save();render();toast('已清除範例',prev)}
 });
 
@@ -293,12 +329,22 @@ $('ioGo').onclick=async()=>{
   try{const v=JSON.parse($('ioTxt').value);if(!Array.isArray(v))throw 0;const prev=data.slice();data=v.map(d=>({next:[],status:'todo',...d,id:String(d.id||Math.random().toString(36).slice(2))}));save();render();$('io').close();toast('已匯入',prev)}
   catch(e){$('ioT').textContent='格式不對，請貼上從「備份」複製的內容'}
 };
-fetch('/api/runs').then(r=>r.ok?r.json():null).then(v=>{
-  if(!Array.isArray(v)||!v.length)return;runs=v;render();$('auto').hidden=false;
-  $('runs').innerHTML=v.map(r=>`<details><summary>${chip(r.name)}<b>${esc(md(r.start))} ${esc(hm(r.start))} → ${esc(hm(r.end))}</b><span>${esc(sec(r.start,r.end))}</span>${res(r)}</summary>
-    <div class="body"><div class="steps">${r.steps.map(s=>`<div><span>${esc(s.name)}</span><em>${esc(sec(s.start,s.end))}</em></div>`).join('')}</div>
-    <a href="${esc(r.url)}" style="color:var(--acc);font-size:13px">在 GitHub 查看</a></div></details>`).join('');
-}).catch(()=>{});
+$('hcancel').onclick=()=>$('hdlg').close();
+$('hfrm').onsubmit=e=>{const f=e.target;hist.push({id:Date.now().toString(36),kind:'run',flow:f.dataset.flow,date:f.date.value,start:f.start.value,end:f.end.value,result:f.result.value,note:f.note.value.trim()});saveH();renderH()};
+const toastH=(t,prev)=>toast(t,()=>{hist=prev;saveH();renderH()});
+const RS={success:'<span class="badge done">成功</span>',partial:'<span class="badge doing">部分完成</span>',failure:'<span class="badge fail">失敗</span>'};
+const mins=(a,b)=>{if(!a||!b)return'';const m=(+b.slice(0,2)*60+ +b.slice(3))-(+a.slice(0,2)*60+ +a.slice(3));return m>=0?m+' 分':''};
+function renderH(){
+  const ev=[...runs.map(r=>({kind:'gh',date:local(new Date(r.start)).slice(0,10),t:hm(r.start),r})),...hist.map(h=>({...h,t:h.at||h.start||''}))];
+  const days=[...new Set(ev.map(e=>e.date))].sort().reverse().slice(0,14);
+  $('runs').innerHTML=days.map((d,i)=>{const es=ev.filter(e=>e.date===d).sort((a,b)=>a.t.localeCompare(b.t));
+    return `<details class="day" ${i?'':'open'}><summary><b>${esc(d.slice(5).replace('-','/'))}</b><span>${es.filter(e=>e.kind!=='todo').length} 次執行 · ${es.filter(e=>e.kind==='todo').length} 項待辦完成${es.some(e=>e.kind==='gh'?e.r.result&&e.r.result!=='success':e.result==='failure')?' · 有失敗':''}</span></summary><div class="body">${es.map(e=>
+      e.kind==='gh'?`<details class="hrow"><summary>${chip(e.r.flow||e.r.name)}<span class="t">${esc(hm(e.r.start))} → ${esc(hm(e.r.end))}</span><span>${esc(sec(e.r.start,e.r.end))}</span>${res(e.r)}<span class="also">GitHub Actions</span></summary><div class="steps">${e.r.steps.map(s=>`<div><span>${esc(s.name)}</span><em>${esc(sec(s.start,s.end))}</em></div>`).join('')}</div><a href="${esc(e.r.url)}" style="color:var(--acc);font-size:13px">在 GitHub 查看</a></details>`
+      :e.kind==='run'?`<div class="hrow">${chip(e.flow)}<span class="t">${esc(e.start)}${e.end?' → '+esc(e.end):''}</span><span>${esc(mins(e.start,e.end))}</span>${RS[e.result]||''}<span class="also">手動紀錄</span>${e.note?`<span style="flex-basis:100%">${esc(e.note)}</span>`:''}<button data-hd="${esc(e.id)}">刪除</button></div>`
+      :`<div class="hrow">${chip('我自己')}<span class="t">${esc(e.at)}</span><span>完成待辦：${esc(e.text)}</span><span class="also">${esc(e.flow)}</span></div>`).join('')}</div></details>`}).join('')||'<p class="empty">還沒有執行紀錄。勾選待辦、按「記錄今天的執行」，或設定 GH_TOKEN 後會出現在這裡。</p>';
+}
+fetch('/api/runs').then(r=>r.ok?r.json():null).then(v=>{if(!Array.isArray(v))return;runs=v;render();renderH()}).catch(()=>{});
+renderH();
 render();pull();
 document.addEventListener('visibilitychange',()=>{if(online&&!document.hidden)pull()});
 }
