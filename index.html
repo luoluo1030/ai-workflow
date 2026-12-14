@@ -93,7 +93,7 @@ summary span{font-size:13px;color:var(--mut)}
 <div class="wrap lower">
   <section class="box"><h2>步驟明細</h2><div id="list"></div></section>
   <div class="side">
-    <section class="box"><h2>各 AI 工作量</h2><div id="load"></div></section>
+    <section class="box"><h2>各 AI / 網站工作量</h2><div id="load"></div></section>
     <section class="box"><h2>交接路線</h2><div id="hand"></div></section>
   </div>
 </div>
@@ -117,7 +117,7 @@ dialog h2{font-size:20px;font-weight:600;margin-bottom:16px}
   <h2 id="dlgT">新增步驟</h2>
   <div class="f">
     <label>流程名稱<input name="flow" list="flows-dl" required placeholder="例：伍輪週表更新"></label>
-    <label>負責的 AI<input name="ai" list="ais" required placeholder="例：Claude"></label>
+    <label>負責的 AI 或網站<input name="ai" list="ais" required placeholder="例：Claude、Canva"></label>
     <label class="w">工作項目<input name="task" required></label>
     <label class="w">說明 / 用的提示詞<textarea name="desc"></textarea></label>
     <label>收到的輸入<textarea name="input"></textarea></label>
@@ -171,7 +171,7 @@ function render(){
   $('sampleNote').innerHTML=data.some(d=>d.sample)?'目前是範例資料<button id="clr">清除範例</button>':'';
   const list=data.filter(d=>!flow||d.flow===flow).sort(byStart);
   const mins=list.reduce((t,d)=>t+(d.start&&d.end?(new Date(d.end)-new Date(d.start))/6e4:0),0);
-  $('stats').innerHTML=[[list.length,'個步驟'],[new Set(list.map(d=>d.ai)).size,'個 AI'],[list.filter(d=>d.status!=='done').length,'項未完成'],[(mins/60).toFixed(1),'小時']].map(([n,l])=>`<span><b>${n}</b>${l}</span>`).join('');
+  $('stats').innerHTML=[[list.length,'個步驟'],[new Set(list.map(d=>d.ai)).size,'個 AI / 網站'],[list.filter(d=>d.status!=='done').length,'項未完成'],[(mins/60).toFixed(1),'小時']].map(([n,l])=>`<span><b>${n}</b>${l}</span>`).join('');
 
   const shown=flow?[flow]:flows;
   $('flows').innerHTML=shown.length?shown.map(f=>{
